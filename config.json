@@ -26,7 +26,9 @@
     "count": 20,
     "minDays": 14,
     "minPrice": 3,
-    "minDropPct": 35
+    "minDropPct": 35,
+    "recentDropPct": 20,
+    "recentCount": 12
   },
   "newsCount": 8,
   "newsFeeds": [
@@ -52,5 +54,48 @@
   "chartMinPrice": 0.5,
   "mtgjson": {
     "base": "https://mtgjson.com/api/v5/"
-  }
+  },
+  "upcomingSet": "Nauctis: The Sunken Realm (February 5, 2027)",
+  "pickSources": {
+    "ns": [
+      "NerdSnack, Dec 20",
+      "https://nerdsnack.com/cards-to-buy-before-nauctis/"
+    ],
+    "pg": [
+      "Pro-Gamer, Dec 24",
+      "https://pro-gamer.gg/mtg-nauctis-sea-monster-spikes/"
+    ]
+  },
+  "upcomingPicks": [
+    {
+      "name": "Thassa, Deep-Dwelling",
+      "why": "A sea god that blinks a creature at the end of each of your turns. Picked as a card to buy before Nauctis, with low reprint risk.",
+      "risk": "It only pays off if Nauctis makes it a regular in sea monster or merfolk decks.",
+      "src": "ns"
+    },
+    {
+      "name": "Koma, Cosmos Serpent",
+      "why": "A sea serpent commander that makes a 3/3 every upkeep. Rated low reprint risk.",
+      "risk": "Only moves if Nauctis players build around it.",
+      "src": "ns"
+    },
+    {
+      "name": "Herald of Secret Streams",
+      "why": "Makes creatures with +1/+1 counters unblockable, which merfolk decks use.",
+      "risk": "Medium reprint risk.",
+      "src": "ns"
+    },
+    {
+      "name": "Cavern of Souls",
+      "why": "Makes creature spells uncounterable in any typal deck, merfolk included.",
+      "risk": "The most expensive pick here, and it has been reprinted before.",
+      "src": "ns"
+    },
+    {
+      "name": "Tolarian Serpent",
+      "why": "On the Reserved List, so it can never be reprinted. Fits self-mill sea monster decks.",
+      "risk": "Pro-Gamer warns against chasing it before all of Nauctis is revealed.",
+      "src": "pg"
+    }
+  ]
 }
