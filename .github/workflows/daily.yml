@@ -1,0 +1,59 @@
+# Rebuilds FutureSightMTG's data every morning and puts the site live on GitHub Pages.
+# Runs at 14:23 UTC (8:23 am Central in winter, 9:23 am in summer), after MTGJSON's daily files go live around 9 am Eastern. You can also run it by hand
+# from the Actions tab with "Run workflow".
+name: Daily update
+
+on:
+  schedule:
+    - cron: '23 14 * * *'
+  workflow_dispatch:
+  push:
+    branches: [main]
+
+permissions:
+  contents: write
+  pages: write
+  id-token: write
+
+concurrency:
+  group: pages
+  cancel-in-progress: false
+
+jobs:
+  update:
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deploy.outputs.page_url }}
+    steps:
+      - uses: actions/checkout@v5
+
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 22
+
+      - name: Get the price history
+        run: |
+          git fetch origin history:history 2>/dev/null && git show history:history.json.gz > history.json.gz || echo "No price history yet. It starts today."
+
+      - name: Build today's data
+        env:
+          ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
+        run: node scripts/update.mjs
+
+      - name: Save the price history
+        run: |
+          mkdir -p "$RUNNER_TEMP/h" && cp history.json.gz "$RUNNER_TEMP/h/" && cd "$RUNNER_TEMP/h"
+          git init -q -b history
+          git add history.json.gz
+          git -c user.name="FutureSight bot" -c user.email="futuresight-bot@users.noreply.github.com" commit -qm "Price history $(date -u +%F)"
+          git push -fq "https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}.git" history
+
+      - uses: actions/configure-pages@v5
+
+      - uses: actions/upload-pages-artifact@v4
+        with:
+          path: site
+
+      - id: deploy
+        uses: actions/deploy-pages@v4
