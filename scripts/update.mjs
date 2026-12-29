@@ -135,6 +135,8 @@ function compact(c) {
     img: (c.image_uris || c.card_faces?.[0]?.image_uris)?.normal || null,
     usd: usdP, foil, bl, sc, ea, rf, pm, label: `${c.set_name} ${c.collector_number}${tags ? ', ' + tags : ''}${!usdP ? ', foil' : ''}`,
     basic: /\bBasic\b/.test(c.type_line || '') && /\bLand\b/.test(c.type_line || ''), sld,
+    // prerelease promos (date stamp) and promo-pack cards (silver stamp in the corner) never count as specs
+    pre: (c.promo_types || []).some(t => ['prerelease', 'datestamped', 'promopack', 'stamped'].includes(t)),
     special: pm || bl || fx.some(f => SPECIAL_FX.includes(f)) || c.set_type === 'promo' || sld || (c.promo_types || []).length > 0 || (!c.nonfoil && c.foil),
   };
 }
@@ -246,28 +248,69 @@ for (const [w, W] of Object.entries(CFG.windows)) {
   log(`${w}: ${movers.filter(m => m.w === w).length} movers`);
 }
 
-/* ---------- Good Specs ---------- */
+/* ---------- Good Specs: three groups, rares and mythics only, no prerelease or promo-pack printings ---------- */
 const span = L0 - dayNum(D[D.length - 1]);
+const specOK = m => ['rare', 'mythic'].includes(m.r) && !(m.basic && !m.sld) && !m.pre;
+const wkCol = colFor(7, 4);
+const wkMove = id => { const a = series.t.get(id); return wkCol > 0 && a?.[0] && a[wkCol] ? Math.round((a[0] / a[wkCol] - 1) * 100) : null; };
 let specs = [];
+const used = new Set();
+// a. at the bottom of their range after a big drop
 if (span >= (CFG.specs.minDays || 14)) {
   const C2 = [];
   for (const [id, m] of meta) {
-    if (!['rare', 'mythic'].includes(m.r) || (m.basic && !m.sld)) continue;
+    if (!specOK(m)) continue;
     const a = series.t.get(id); if (!a || !a[0] || a[0] < CFG.specs.minPrice * 100) continue;
     const vals = Array.from(a).filter(v => v > 0); if (vals.length < 10) continue;
     const hi = Math.max(...vals), lo = Math.min(...vals), now = a[0];
     if (now <= lo * 1.03 && now <= hi * (1 - CFG.specs.minDropPct / 100)) C2.push({ id, m, now, hi, drop: Math.round((1 - now / hi) * 100) });
   }
-  const names = new Set();
   for (const o of C2.sort((a, b) => b.drop - a.drop)) {
-    if (names.has(o.m.n)) continue; names.add(o.m.n);
+    if (used.has(o.m.n)) continue; used.add(o.m.n);
     specs.push([o.m.n, o.m.label, 'id:' + o.id, o.now / 100, cap(o.m.r), `Its lowest price in ${span} days, down ${o.drop}% from a high of ${usd(o.hi)}.`,
       `It has given back ${o.drop}% from its recent high and is sitting at the bottom of that range.`,
       'Cards that fall this far can keep falling, especially ahead of a reprint or rotation. Check why it dropped before buying.', ['tj'], 'low', pk(o.id, o.m)]);
-    if (specs.length >= CFG.specs.count) break;
+    if (specs.filter(x => x[9] === 'low').length >= CFG.specs.count) break;
   }
-  log(`specs: ${specs.length}`);
-} else log(`specs: need ${CFG.specs.minDays} days of history, have ${span}`);
+}
+// b. recent drops: fell sharply this week
+if (wkCol > 0) {
+  const R = [];
+  for (const [id, m] of meta) {
+    if (!specOK(m) || used.has(m.n)) continue;
+    const a = series.t.get(id); if (!a || !a[0] || !a[wkCol] || a[0] < CFG.specs.minPrice * 100) continue;
+    const x = (a[0] / a[wkCol] - 1) * 100; if (x > -(CFG.specs.recentDropPct || 20)) continue;
+    R.push({ id, m, now: a[0], then: a[wkCol], x: Math.round(x) });
+  }
+  for (const o of R.sort((a, b) => a.x - b.x)) {
+    if (used.has(o.m.n)) continue; used.add(o.m.n);
+    const k = series.k.get(o.id), kx = k && k[0] && k[wkCol] ? Math.round((k[0] / k[wkCol] - 1) * 100) : null;
+    specs.push([o.m.n, o.m.label, 'id:' + o.id, o.now / 100, cap(o.m.r), `Down ${-o.x}% this week, from ${usd(o.then)}.${kx != null ? ` Card Kingdom ${kx > 0 ? '+' : ''}${kx}%.` : ''}`,
+      'A sharp one-week drop can be a chance to buy before the price settles back.',
+      'Drops this fast often have a cause, such as a reprint announcement or a ban. Check the news before buying.', ['tj'], 'drop', pk(o.id, o.m)]);
+    if (specs.filter(x => x[9] === 'drop').length >= (CFG.specs.recentCount || 12)) break;
+  }
+}
+// c. upcoming set picks: the list in config.json (and Claude's, when the optional step runs), priced from today's data
+const byName = new Map();
+for (const [id, m] of meta) { if (!byName.has(m.n)) byName.set(m.n, []); byName.get(m.n).push(id); }
+const cheapestRegular = n => {
+  const ids = (byName.get(n) || []).filter(id => { const m = meta.get(id); return !m.pre && m.usd && ['rare', 'mythic'].includes(m.r); });
+  const plain = ids.filter(id => !meta.get(id).special), L = plain.length ? plain : ids;
+  return L.sort((a, b) => meta.get(a).usd - meta.get(b).usd)[0] || null;
+};
+const upcomingSpecs = (list, srcKey) => {
+  const out = [];
+  for (const u of list) {
+    const id = cheapestRegular(String(u.name || '')); if (!id || used.has(u.name)) continue; used.add(u.name);
+    const m = meta.get(id), w = wkMove(id);
+    out.push([m.n, 'Cheapest regular printing: ' + m.label, 'id:' + id, m.usd / 100, cap(m.r), `${CFG.upcomingSet || 'The next set'} pick.${w != null ? ` ${w >= 0 ? 'Up' : 'Down'} ${Math.abs(w)}% this week.` : ''}`,
+      String(u.why || '').slice(0, 260), String(u.risk || 'It only pays off if the new set makes it popular.').slice(0, 260), [u.src || srcKey], 'sea', pk(id, m)]);
+  }
+  return out;
+};
+specs.push(...upcomingSpecs(CFG.upcomingPicks || [], 'up'));
+log(`specs: ${specs.filter(x => x[9] === 'low').length} at lows, ${specs.filter(x => x[9] === 'drop').length} recent drops, ${specs.filter(x => x[9] === 'sea').length} upcoming set picks`);
 
 /* ---------- price-history files for the chart in each card's popup ---------- */
 const HD = path.join(DATA, 'h');
@@ -275,8 +318,8 @@ fs.rmSync(HD, { recursive: true, force: true }); fs.mkdirSync(HD, { recursive: t
 const shards = {};
 for (const [id, a] of series.t) {
   const m = meta.get(id); if (!m || m.v < (CFG.chartMinPrice ?? 0.5) * 100) continue;
-  const s = shards[id.slice(0, 2)] ||= { days: D, t: {}, k: {} };
-  s.t[id] = trim(a); const k = series.k.get(id); if (k) { const x = trim(k); if (x.length) s.k[id] = x; }
+  const s = shards[id.slice(0, 2)] ||= { days: D, t: {} };
+  s.t[id] = trim(a);
 }
 for (const [g, s] of Object.entries(shards)) fs.writeFileSync(path.join(HD, g + '.json'), JSON.stringify(s));
 log(`chart history: ${Object.keys(shards).length} files`);
@@ -333,8 +376,9 @@ Reply with only one JSON object, no markdown, in this shape:
 {"hero":{"card":"exact name of one card from the risers list","h":"headline under 70 characters with its price","p":"one or two sentences on why it moved, from your search results"},
 "specNotes":{"exact spec card name":{"why":"one sentence on why it could rise","risk":"one sentence on the main risk, such as a reprint or rotation"}},
 "news":[{"title":"headline","summary":"one sentence","date":"Mon D","url":"https source"}],
+"upcoming":[{"name":"exact card name","why":"one sentence on why the next set could lift it","risk":"one sentence on the main risk"}],
 "sellers":{"note":"one sentence on what the list measures and which period","source":"site name","url":"https source page","cards":[{"name":"exact card name","printing":"set or printing","price":12.34,"note":"rank or copies sold"}]}}
-news: up to 6 Magic stories from the last 7 days. sellers: 20 of this week's best-selling Magic singles (fewer only if the source lists fewer) from TCGplayer, Card Kingdom, Mana Pool or a similar source, mostly rares and mythics; include a common or uncommon only if it sells for over $1 or in unusual numbers. Use price null when the source gives none.`;
+news: up to 6 Magic stories from the last 7 days. upcoming: up to 8 rare or mythic cards that previews or leaks of the next Magic set could push up, each with a reason from your search results; leave out cards reprinted in that set. sellers: 20 of this week's best-selling Magic singles (fewer only if the source lists fewer) from TCGplayer, Card Kingdom, Mana Pool or a similar source, mostly rares and mythics; include a common or uncommon only if it sells for over $1 or in unusual numbers. Use price null when the source gives none.`;
   try {
     const res = await fetch('https://api.anthropic.com/v1/messages', {
       method: 'POST', signal: AbortSignal.timeout(300000),
@@ -348,7 +392,7 @@ news: up to 6 Magic stories from the last 7 days. sellers: 20 of this week's bes
     return a >= 0 ? JSON.parse(text.slice(a, b + 1)) : null;
   } catch (e) { log('Claude step skipped:', e.message || e); return null; }
 }
-const sources = { tj: ['TCGplayer prices via MTGJSON', 'https://mtgjson.com'], sf: ['Scryfall daily prices', 'https://scryfall.com/docs/api/bulk-data'] };
+const sources = { tj: ['TCGplayer prices via MTGJSON', 'https://mtgjson.com'], sf: ['Scryfall daily prices', 'https://scryfall.com/docs/api/bulk-data'], ...Object.fromEntries(Object.entries(CFG.pickSources || {}).filter(([, v]) => Array.isArray(v) && /^https:\/\//.test(v[1] || ''))) };
 let sellers = [];
 const ai = await claude({ up: wk.filter(m => m.b > m.a).slice(0, 12), down: wk.filter(m => m.b < m.a).slice(0, 8), specs });
 if (ai) {
@@ -358,7 +402,8 @@ if (ai) {
     const m = names.get(ai.hero.card);
     hero = { h: String(ai.hero.h).slice(0, 90), p: String(ai.hero.p || hero.p).slice(0, 320), card: m.n, fan: [[m.n, m.pr, m.h, m.pk], ...hero.fan.filter(f => f[0] !== m.n)].slice(0, 5) };
   }
-  for (const s of specs) { const n = ai.specNotes?.[s[0]]; if (n?.why) s[6] = String(n.why).slice(0, 260); if (n?.risk) s[7] = String(n.risk).slice(0, 260); }
+  for (const s of specs) { const n = ai.specNotes?.[s[0]]; if (n?.why && s[9] !== 'sea') s[6] = String(n.why).slice(0, 260); if (n?.risk && s[9] !== 'sea') s[7] = String(n.risk).slice(0, 260); }
+  if (Array.isArray(ai.upcoming)) { const add = upcomingSpecs(ai.upcoming.filter(u => u?.name && u?.why), 'ai'); if (add.length) { specs.push(...add); sources.ai ||= [`Claude web search, ${short(TODAY)}`, 'https://mtgjson.com']; } }
   const aiNews = (Array.isArray(ai.news) ? ai.news : []).filter(n => n?.title && /^https:\/\//.test(n.url || '') && !/cardcenteringtool/i.test(n.url)).slice(0, 6).map(n => [String(n.title), String(n.summary || ''), String(n.date || short(TODAY)), String(n.url)]);
   news = [...aiNews, ...news.filter(n => !aiNews.some(a => a[3] === n[3]))].slice(0, 10);
   const S = ai.sellers;
@@ -369,7 +414,7 @@ if (ai) {
   }
 } else if (process.env.ANTHROPIC_API_KEY) log('Claude step returned nothing usable; using the built-in lists');
 
-const site = { ...(movers.length ? { updated: long(LATEST) } : {}), sources, movers, hero, news, history: { from: D[D.length - 1], to: LATEST }, ...(specs.length >= 8 ? { specs } : {}), ...(sellers.length ? { sellers } : {}), stats: { historyDays: D.length, printings: meta.size, linked: uuid2id.size } };
+const site = { ...(movers.length ? { updated: long(LATEST) } : {}), sources, movers, hero, news, history: { from: D[D.length - 1], to: LATEST }, ...(specs.length ? { specs } : {}), ...(sellers.length ? { sellers } : {}), stats: { historyDays: D.length, printings: meta.size, linked: uuid2id.size } };
 fs.mkdirSync(DATA, { recursive: true });
 fs.writeFileSync(path.join(DATA, 'site.json'), JSON.stringify(site));
 log(`wrote site/data/site.json: ${movers.length} movers, ${specs.length} specs, ${news.length} news, ${sellers.length ? sellers[0][4].length : 0} best sellers`);
