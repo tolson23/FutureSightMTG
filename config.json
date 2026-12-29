@@ -1,0 +1,56 @@
+{
+  "minPrice": 2,
+  "moversPerList": 40,
+  "historyDays": 366,
+  "windows": {
+    "day": {
+      "days": 1,
+      "slack": 3,
+      "minPct": 5,
+      "minChange": 0.4
+    },
+    "week": {
+      "days": 7,
+      "slack": 4,
+      "minPct": 10,
+      "minChange": 1
+    },
+    "month": {
+      "days": 30,
+      "slack": 10,
+      "minPct": 15,
+      "minChange": 2
+    }
+  },
+  "specs": {
+    "count": 20,
+    "minDays": 14,
+    "minPrice": 3,
+    "minDropPct": 35
+  },
+  "newsCount": 8,
+  "newsFeeds": [
+    {
+      "name": "Draftsim",
+      "url": "https://draftsim.com/feed/"
+    },
+    {
+      "name": "MTG Rocks",
+      "url": "https://mtgrocks.com/feed/"
+    },
+    {
+      "name": "Wizards of the Coast",
+      "url": "https://magic.wizards.com/en/rss/rss.xml",
+      "mtgOnly": false
+    }
+  ],
+  "claude": {
+    "model": "claude-sonnet-5-6",
+    "maxSearches": 8,
+    "webSearchTool": "web_search_20250305"
+  },
+  "chartMinPrice": 0.5,
+  "mtgjson": {
+    "base": "https://mtgjson.com/api/v5/"
+  }
+}
