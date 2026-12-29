@@ -139,10 +139,18 @@ const meta = new Map();
 let seen = 0;
 for await (const c of arrayItems(await (async () => {
   if (process.env.BULK_FILE) return textStream(process.env.BULK_FILE);
-  const list = await (await fetch('https://api.scryfall.com/bulk-data', { headers: UA })).json();
-  const b = list.data.find(x => x.type === 'default_cards');
-  if (!b) throw new Error('Scryfall did not list a default_cards file');
-  return textStream(null, b.download_uri);
+  // Scryfall's list gives today's file link in download_uri. If it is missing, Scryfall's documented
+  // "format=file" link redirects to the latest file instead.
+  let b = null;
+  try {
+    const res = await fetch('https://api.scryfall.com/bulk-data', { headers: UA });
+    const list = await res.json();
+    b = (list.data || []).find(x => x.type === 'default_cards') || null;
+    if (!b) log('Scryfall bulk list had no default_cards entry. It answered', res.status, JSON.stringify(list).slice(0, 300));
+  } catch (e) { log('Scryfall bulk list failed:', e.message || e); }
+  const url = b?.download_uri || (b?.uri ? b.uri + (b.uri.includes('?') ? '&' : '?') + 'format=file' : 'https://api.scryfall.com/bulk-data/default-cards?format=file');
+  if (!b?.download_uri) log('Scryfall gave no download link; using', url, b ? 'entry: ' + JSON.stringify(b).slice(0, 300) : '');
+  return textStream(null, url);
 })())) { seen++; const m = compact(c); if (m) meta.set(c.id, m); }
 log(`Scryfall: read ${seen} printings, kept ${meta.size} priced paper printings`);
 if (meta.size < (process.env.BULK_FILE ? 1 : 20000)) throw new Error('Too few cards read from Scryfall; stopping so the site keeps yesterday’s data');
